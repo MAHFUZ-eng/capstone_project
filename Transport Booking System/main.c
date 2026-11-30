@@ -483,6 +483,7 @@ struct Trip *find_trip(int id)
             printf("Thank you for using the system.\n");
             return 0;
             printf("Miskat");
+            printf("Miskat 2");
             default:
             printf("Invalid choice.\n");
         }
