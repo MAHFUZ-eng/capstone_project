@@ -446,7 +446,7 @@ struct Trip *find_trip(int id)
   }
   
 
-
+//Misakt.........staera
 
 
 
@@ -482,7 +482,7 @@ struct Trip *find_trip(int id)
             case 0:
             printf("Thank you for using the system.\n");
             return 0;
-
+            printf("Miskat");
             default:
             printf("Invalid choice.\n");
         }
