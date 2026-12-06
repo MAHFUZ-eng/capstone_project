@@ -293,10 +293,199 @@ void save_bookings(void){
     fclose(file);
 }
 
+//Admin Panel
+
+/* Forward declarations for existing search functions */
+struct Vehicle *find_vehicle(int id);
+struct Route *find_route(int id);
+struct Trip *find_trip(int id);
+struct Booking *find_booking(int id);
+int next_vehicle_id(void);
+
+void log_transaction(const char *action, int id, float amount)
+{
+    FILE *file = fopen(TRANSACTION_FILE, "a");
+    if(file == NULL){ printf("Could not write transaction log.\n"); return; }
+    time_t now = time(NULL);
+    fprintf(file, "%ld | %s | ID: %d | Amount: %.2f\n", (long)now, action, id, amount);
+    fclose(file);
+}
+
+void add_vehicle(void)
+{
+    if(vehicle_count >= MAX_VEHICLES){ printf("Vehicle limit reached.\n"); return; }
+    struct Vehicle v = {0};
+    v.Vehicle_id = next_vehicle_id();
+    printf("Vehicle name: "); read_line(v.Vehicle_name, sizeof(v.Vehicle_name));
+    printf("Vehicle type: "); read_line(v.Vehicle_type, sizeof(v.Vehicle_type));
+    v.totalseats = read_int("Total seats: ");
+    if(v.totalseats <= 0){ printf("Invalid seats.\n"); return; }
+    vehicles[vehicle_count++] = v;
+    save_vehicles();
+    printf("Vehicle added. ID: %d\n", v.Vehicle_id);
+}
+void view_vehicles(void)
+{
+    if(vehicle_count == 0) printf("No vehicles found.\n");
+    for(int i=0;i<vehicle_count;i++)
+        printf("ID: %d | %s | %s | Seats: %d\n", vehicles[i].Vehicle_id, vehicles[i].Vehicle_name, vehicles[i].Vehicle_type, vehicles[i].totalseats);
+}
+void update_vehicle(void)
+{
+    view_vehicles();
+    struct Vehicle *v = find_vehicle(read_int("Vehicle ID: "));
+    if(v == NULL){ printf("Vehicle not found.\n"); return; }
+    struct Vehicle updated = *v;
+    printf("New name: "); read_line(updated.Vehicle_name, sizeof(updated.Vehicle_name));
+    printf("New type: "); read_line(updated.Vehicle_type, sizeof(updated.Vehicle_type));
+    updated.totalseats = read_int("New total seats: ");
+    if(updated.totalseats <= 0){ printf("Invalid seats.\n"); return; }
+    for(int i=0;i<trip_count;i++)
+        if(!trips[i].cancelled && trips[i].Vehicle_id == v->Vehicle_id && trips[i].booked_seats > updated.totalseats){ printf("Seats cannot be fewer than existing bookings.\n"); return; }
+    *v = updated; save_vehicles(); printf("Vehicle updated.\n");
+}
+void add_route(void)
+{
+    if(route_count >= MAX_ROUTES){ printf("Route limit reached.\n"); return; }
+    struct Route r = {0};
+    r.Route_id = 1; while(find_route(r.Route_id) != NULL) r.Route_id++;
+    printf("Source: "); read_line(r.source, sizeof(r.source));
+    printf("Destination: "); read_line(r.destination, sizeof(r.destination));
+    r.distance = read_float("Distance (km): ");
+    r.fpk = read_float("Fare per kilometer: ");
+    if(!(r.distance > 0 && r.fpk > 0)){ printf("Invalid distance or fare.\n"); return; }
+    routes[route_count++] = r; save_routes(); printf("Route added. ID: %d\n", r.Route_id);
+}
+void view_routes(void)
+{
+    if(route_count == 0) printf("No routes found.\n");
+    for(int i=0;i<route_count;i++)
+        printf("ID: %d | %s to %s | %.2f km | Fare/km: %.2f\n", routes[i].Route_id, routes[i].source, routes[i].destination, routes[i].distance, routes[i].fpk);
+}
+void update_route(void)
+{
+    view_routes();
+    struct Route *r = find_route(read_int("Route ID: "));
+    if(r == NULL){ printf("Route not found.\n"); return; }
+    for(int i=0;i<trip_count;i++) if(!trips[i].cancelled && trips[i].Route_id == r->Route_id && trips[i].booked_seats > 0){ printf("Cannot update a route with active bookings.\n"); return; }
+    struct Route updated = *r;
+    printf("New source: "); read_line(updated.source, sizeof(updated.source));
+    printf("New destination: "); read_line(updated.destination, sizeof(updated.destination));
+    updated.distance = read_float("New distance: "); updated.fpk = read_float("New fare per kilometer: ");
+    if(!(updated.distance > 0 && updated.fpk > 0)){ printf("Invalid distance or fare.\n"); return; }
+    *r = updated; save_routes(); printf("Route updated.\n");
+}
+void schedule_trip(void)
+{
+    if(trip_count >= MAX_TRIPS){ printf("Trip limit reached.\n"); return; }
+    struct Trip t = {0};
+    view_routes(); t.Route_id = read_int("Route ID: ");
+    view_vehicles(); t.Vehicle_id = read_int("Vehicle ID: ");
+    if(!find_route(t.Route_id) || !find_vehicle(t.Vehicle_id)){ printf("Invalid route or vehicle.\n"); return; }
+    printf("Date (DD/MM/YYYY): "); read_line(t.date, sizeof(t.date));
+    printf("Time (HH:MM): "); read_line(t.time, sizeof(t.time));
+    for(int i=0;i<trip_count;i++) if(!trips[i].cancelled && trips[i].Vehicle_id == t.Vehicle_id && strcmp(trips[i].date,t.date)==0 && strcmp(trips[i].time,t.time)==0){ printf("Vehicle already scheduled at this time.\n"); return; }
+    t.Trip_id = 1; while(find_trip(t.Trip_id)) t.Trip_id++;
+    trips[trip_count++] = t; save_trips(); printf("Trip scheduled. ID: %d\n", t.Trip_id);
+}
+void display_trips(int active_only)
+{
+    int found = 0;
+    for(int i=0;i<trip_count;i++){
+        struct Trip *t = &trips[i];
+        struct Route *r = find_route(t->Route_id);
+        struct Vehicle *v = find_vehicle(t->Vehicle_id);
+        if(!r || !v || (active_only && t->cancelled)) continue;
+        found = 1;
+        printf("Trip ID: %d | %s to %s | %s | %s %s | Available: %d | Fare: %.2f | %s\n", t->Trip_id,r->source,r->destination,v->Vehicle_name,t->date,t->time,t->cancelled ? 0 : v->totalseats-t->booked_seats,r->distance*r->fpk,t->cancelled?"Cancelled":"Active");
+    }
+    if(!found) printf("No trips found.\n");
+}
+void cancel_trip(void)
+{
+    display_trips(1);
+    struct Trip *t = find_trip(read_int("Trip ID: "));
+    if(!t || t->cancelled){ printf("Invalid or cancelled trip.\n"); return; }
+    t->cancelled = 1;
+    for(int i=0;i<booking_count;i++) if(bookings[i].Trip_id == t->Trip_id && !bookings[i].cancelled){
+        bookings[i].cancelled = 1; log_transaction("Trip cancellation refund recorded",bookings[i].Booking_id,-bookings[i].fare);
+    }
+    t->booked_seats = 0; save_trips(); save_bookings(); printf("Trip and associated bookings cancelled.\n");
+}
+void view_all_bookings(void)
+{
+    if(!booking_count) printf("No bookings found.\n");
+    for(int i=0;i<booking_count;i++){
+        struct Booking *b = &bookings[i];
+        printf("Booking ID: %d | Trip: %d | %s | %s | Seats: %d | Fare: %.2f | %s\n",b->Booking_id,b->Trip_id,b->passenger_name,b->phone,b->seats,b->fare,b->cancelled?"Cancelled":"Active");
+    }
+}
+void view_reports(void)
+{
+    int active=0, seats=0, cancelled=0; float revenue=0;
+    for(int i=0;i<booking_count;i++) if(!bookings[i].cancelled){active++; seats+=bookings[i].seats; revenue+=bookings[i].fare;} else cancelled++;
+    printf("\n===== REPORTS =====\nVehicles: %d\nRoutes: %d\nTrips: %d\nActive bookings: %d\nCancelled bookings: %d\nBooked seats: %d\nNet recorded fare: %.2f\n",vehicle_count,route_count,trip_count,active,cancelled,seats,revenue);
+}
+void view_transaction_log(void)
+{
+    FILE *file=fopen(TRANSACTION_FILE,"r");
+    if(!file){printf("Could not open transaction log.\n");return;}
+    char line[256]; int found=0;
+    while(fgets(line,sizeof(line),file)){printf("%s",line);found=1;}
+    if(!found) printf("No transactions found.\n");
+    fclose(file);
+}
+void book_ticket(void)
+{
+    if(booking_count >= MAX_BOOKINGS){printf("Booking limit reached.\n");return;}
+    display_trips(1);
+    struct Trip *t=find_trip(read_int("Trip ID: "));
+    if(!t || t->cancelled){printf("Invalid trip.\n");return;}
+    struct Vehicle *v=find_vehicle(t->Vehicle_id); struct Route *r=find_route(t->Route_id);
+    if(!v || !r){printf("Trip data unavailable.\n");return;}
+    struct Booking b={0};
+    b.seats=read_int("Number of seats: ");
+    if(b.seats<=0 || b.seats>v->totalseats-t->booked_seats){printf("Invalid or unavailable seats.\n");return;}
+    printf("Passenger name: ");read_line(b.passenger_name,sizeof(b.passenger_name));
+    printf("Phone: ");read_line(b.phone,sizeof(b.phone));
+    if(!b.passenger_name[0] || !b.phone[0]){printf("Name and phone are required.\n");return;}
+    b.Booking_id=1;while(find_booking(b.Booking_id)) b.Booking_id++;
+    b.Trip_id=t->Trip_id;b.fare=r->distance*r->fpk*b.seats;
+    printf("Total fare: %.2f\n",b.fare);
+    if(read_int("Confirm booking (1=Yes, 0=No): ")!=1){printf("Booking not completed.\n");return;}
+    bookings[booking_count++]=b;t->booked_seats+=b.seats;
+    save_bookings();save_trips();log_transaction("Booking",b.Booking_id,b.fare);
+    printf("Booking successful! Booking ID: %d\n",b.Booking_id);
+}
+void cancel_booking(void)
+{
+    struct Booking *b=find_booking(read_int("Booking ID: "));
+    if(!b || b->cancelled){printf("Invalid or cancelled booking.\n");return;}
+    char phone[20]={0};printf("Booking phone number: ");read_line(phone,sizeof(phone));
+    if(strcmp(phone,b->phone)!=0){printf("Phone number does not match.\n");return;}
+    struct Trip *t=find_trip(b->Trip_id);
+    if(!t || t->cancelled || t->booked_seats<b->seats){printf("Inconsistent trip data.\n");return;}
+    b->cancelled=1;t->booked_seats-=b->seats;
+    save_bookings();save_trips();log_transaction("Booking cancellation refund recorded",b->Booking_id,-b->fare);
+    printf("Booking cancelled. Recorded refund: %.2f\n",b->fare);
+}
+int admin_login(void)
+{
+    for(int attempts=3;attempts>0;attempts--){
+        char username[50]={0}, password[50]={0};
+        printf("\n===== ADMIN LOGIN =====\nEnter Username: ");read_line(username,sizeof(username));
+        printf("Enter Password: ");read_line(password,sizeof(password));
+        if(strcmp(username,"admin")==0 && strcmp(password,"1234")==0){printf("Login Successful!\nWelcome, Admin!\n");return 1;}
+        printf("Invalid username or password. Remaining attempts: %d\n",attempts-1);
+    }
+    printf("Access denied. Returning to Main Menu.\n");return 0;
+}
+
 
 
 void admin_menu(void)
 {
+    if(!admin_login()) return;
     for(;;){
     printf("\n===== ADMIN MENU =====\n");
         printf("1. Add Vehicle\n");
@@ -318,28 +507,40 @@ void admin_menu(void)
         switch (choice)
         {
             case 1:
+            add_vehicle();
             break;
             case 2:
+            view_vehicles();
             break;
             case 3:
+            update_vehicle();
             break;
             case 4:
+            add_route();
             break;
             case 5:
+            view_routes();
             break;
             case 6:
+            update_route();
             break;
             case 7:
+            schedule_trip();
             break;
             case 8:
+            display_trips(0);
             break;
             case 9:
+            cancel_trip();
             break;
             case 10:
+            view_all_bookings();
             break;
             case 11:
+            view_reports();
             break;
             case 12:
+            view_transaction_log();
             break;
             case 0:
             printf("Thank you for using this system.\n");
@@ -365,9 +566,13 @@ void passenger_menu(void)
         switch (choice)
         {
             case 1:
+                display_trips(1);
+                break;
             case 2:
+                book_ticket();
+                break;
             case 3:
-                printf("This feature is coming next.\n");
+                cancel_booking();
                 break;
 
             case 0:
@@ -382,7 +587,7 @@ void passenger_menu(void)
 
 
 
-
+//End 
 
 
 
