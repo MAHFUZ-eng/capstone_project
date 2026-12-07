@@ -4,11 +4,15 @@
 #include<time.h>
 
 // file
-#define VEHICLE_FILE "vehicles.dat"
-#define ROUTE_FILE "routes.dat"
-#define TRIP_FILE "trips.dat"
-#define BOOKING_FILE "bookings.dat"
-#define TRANSACTION_FILE "transactions.txt"
+#define VEHICLE_FILE "data/dat/vehicles.dat"
+#define ROUTE_FILE "data/dat/routes.dat"
+#define TRIP_FILE "data/dat/trips.dat"
+#define BOOKING_FILE "data/dat/bookings.dat"
+#define TRANSACTION_FILE "data/text/transactions.txt"
+#define VEHICLES_CSV_FILE "data/csv/vehicles.csv"
+#define ROUTES_CSV_FILE "data/csv/routes.csv"
+#define TRIPS_CSV_FILE "data/csv/trips.csv"
+#define BOOKINGS_CSV_FILE "data/csv/bookings.csv"
 
 // defining max values for each
 #define MAX_VEHICLES 100
@@ -435,6 +439,154 @@ void view_transaction_log(void)
     if(!found) printf("No transactions found.\n");
     fclose(file);
 }
+
+// ================= CSV EXPORT SYSTEM =================
+
+void csv_write_field(FILE *file, const char *text)
+{
+    fputc('"', file);
+    while(*text != '\0'){
+        if(*text == '"') fputc('"', file);
+        fputc(*text, file);
+        text++;
+    }
+    fputc('"', file);
+}
+
+int export_vehicles_csv(void)
+{
+    FILE *file = fopen(VEHICLES_CSV_FILE, "w");
+    if(file == NULL){
+        printf("Could not create vehicles.csv\n");
+        return 0;
+    }
+    fprintf(file, "Vehicle ID,Vehicle Name,Vehicle Type,Total Seats\n");
+    for(int i = 0; i < vehicle_count; i++){
+        fprintf(file, "%d,", vehicles[i].Vehicle_id);
+        csv_write_field(file, vehicles[i].Vehicle_name);
+        fputc(',', file);
+        csv_write_field(file, vehicles[i].Vehicle_type);
+        fprintf(file, ",%d\n", vehicles[i].totalseats);
+    }
+    int error = ferror(file);
+    if(fclose(file) != 0) error = 1;
+    return !error;
+}
+
+int export_routes_csv(void)
+{
+    FILE *file = fopen(ROUTES_CSV_FILE, "w");
+    if(file == NULL){
+        printf("Could not create routes.csv\n");
+        return 0;
+    }
+    fprintf(file, "Route ID,Source,Destination,Distance (KM),Fare Per KM\n");
+    for(int i = 0; i < route_count; i++){
+        fprintf(file, "%d,", routes[i].Route_id);
+        csv_write_field(file, routes[i].source);
+        fputc(',', file);
+        csv_write_field(file, routes[i].destination);
+        fprintf(file, ",%.2f,%.2f\n", routes[i].distance, routes[i].fpk);
+    }
+    int error = ferror(file);
+    if(fclose(file) != 0) error = 1;
+    return !error;
+}
+
+int export_trips_csv(void)
+{
+    FILE *file = fopen(TRIPS_CSV_FILE, "w");
+    if(file == NULL){
+        printf("Could not create trips.csv\n");
+        return 0;
+    }
+    fprintf(file,
+            "Trip ID,Route ID,Source,Destination,Vehicle ID,"
+            "Vehicle Name,Date,Time,Booked Seats,Available Seats,"
+            "Fare Per Seat,Status\n");
+    for(int i = 0; i < trip_count; i++){
+        struct Trip *t = &trips[i];
+        struct Route *r = find_route(t->Route_id);
+        struct Vehicle *v = find_vehicle(t->Vehicle_id);
+        int available_seats = 0;
+        if(v != NULL && !t->cancelled)
+            available_seats = v->totalseats - t->booked_seats;
+        float fare = r != NULL ? r->distance * r->fpk : 0;
+
+        fprintf(file, "%d,%d,", t->Trip_id, t->Route_id);
+        csv_write_field(file, r ? r->source : "");
+        fputc(',', file);
+        csv_write_field(file, r ? r->destination : "");
+        fprintf(file, ",%d,", t->Vehicle_id);
+        csv_write_field(file, v ? v->Vehicle_name : "");
+        fputc(',', file);
+        csv_write_field(file, t->date);
+        fputc(',', file);
+        csv_write_field(file, t->time);
+        fprintf(file, ",%d,%d,%.2f,", t->booked_seats,
+                available_seats, fare);
+        csv_write_field(file, t->cancelled ? "Cancelled" : "Active");
+        fputc('\n', file);
+    }
+    int error = ferror(file);
+    if(fclose(file) != 0) error = 1;
+    return !error;
+}
+
+int export_bookings_csv(void)
+{
+    FILE *file = fopen(BOOKINGS_CSV_FILE, "w");
+    if(file == NULL){
+        printf("Could not create bookings.csv\n");
+        return 0;
+    }
+    fprintf(file,
+            "Booking ID,Trip ID,Source,Destination,"
+            "Passenger Name,Phone,Seats,Total Fare,Status\n");
+    for(int i = 0; i < booking_count; i++){
+        struct Booking *b = &bookings[i];
+        struct Trip *t = find_trip(b->Trip_id);
+        struct Route *r = t ? find_route(t->Route_id) : NULL;
+        fprintf(file, "%d,%d,", b->Booking_id, b->Trip_id);
+        csv_write_field(file, r ? r->source : "");
+        fputc(',', file);
+        csv_write_field(file, r ? r->destination : "");
+        fputc(',', file);
+        csv_write_field(file, b->passenger_name);
+        fputc(',', file);
+        csv_write_field(file, b->phone);
+        fprintf(file, ",%d,%.2f,", b->seats, b->fare);
+        csv_write_field(file, b->cancelled ? "Cancelled" : "Active");
+        fputc('\n', file);
+    }
+    int error = ferror(file);
+    if(fclose(file) != 0) error = 1;
+    return !error;
+}
+
+void export_database_reports(void)
+{
+    printf("\n===== EXPORTING DATABASE REPORTS =====\n");
+    int success = 0;
+    if(export_vehicles_csv()){
+        printf("Vehicles CSV exported successfully.\n");
+        success++;
+    }
+    if(export_routes_csv()){
+        printf("Routes CSV exported successfully.\n");
+        success++;
+    }
+    if(export_trips_csv()){
+        printf("Trips CSV exported successfully.\n");
+        success++;
+    }
+    if(export_bookings_csv()){
+        printf("Bookings CSV exported successfully.\n");
+        success++;
+    }
+    printf("\nExport Result: %d out of 4 files created.\n", success);
+}
+
 void book_ticket(void)
 {
     if(booking_count >= MAX_BOOKINGS){printf("Booking limit reached.\n");return;}
@@ -500,6 +652,7 @@ void admin_menu(void)
         printf("10. View All Bookings\n");
         printf("11. View Reports\n");
         printf("12. View Transaction Log\n");
+        printf("13. Export Database to CSV\n");
         printf("0. Back to Main Menu\n");
 
         int choice = read_int("Choose an option: ");
@@ -541,6 +694,9 @@ void admin_menu(void)
             break;
             case 12:
             view_transaction_log();
+            break;
+            case 13:
+            export_database_reports();
             break;
             case 0:
             printf("Thank you for using this system.\n");
@@ -687,12 +843,9 @@ struct Trip *find_trip(int id)
             case 0:
             printf("Thank you for using the system.\n");
             return 0;
-            printf("Miskat");
-            printf("Miskat 2");
             default:
             printf("Invalid choice.\n");
         }
     }
     return 0;
  }
-

@@ -1,0 +1,4 @@
+1796652253 | Booking | ID: 1 | Amount: 1000.00
+1796653183 | Booking | ID: 2 | Amount: 1000.00
+1796653202 | Booking cancellation refund recorded | ID: 2 | Amount: -1000.00
+1796654824 | Trip cancellation refund recorded | ID: 1 | Amount: -1000.00

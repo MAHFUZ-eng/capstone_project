@@ -1,0 +1,3 @@
+Booking ID,Trip ID,Source,Destination,Passenger Name,Phone,Seats,Total Fare,Status
+1,1,"Dhaka","Chittagong","Sample Passenger","01700000000",2,1000.00,"Active"
+2,1,"Dhaka","Chittagong","Mahfuz","01902497040",2,1000.00,"Cancelled"
